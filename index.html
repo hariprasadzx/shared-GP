@@ -374,12 +374,12 @@ async function startUpload() {
     log(`→ ${p.title || 'Loose files'} (${p.files.length}) → ${a.email}`);
     try {
       if (p.title && !p.albumId) p.albumId = (await api(a, LIB + '/albums', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ album: { title: p.title } }) })).id;
-      let batch = [];
+      let batch = [], ok = 0, fail = 0;
       const flush = async () => {
         if (!batch.length) return;
         const r = await api(a, LIB + '/mediaItems:batchCreate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ albumId: p.albumId, newMediaItems: batch.map(b => ({ simpleMediaItem: { uploadToken: b.tok, fileName: b.name } })) }) });
-        (r.newMediaItemResults || []).forEach((x, k) => { if (x.status?.message && x.status.code) log(`  ✗ ${batch[k].name}: ${x.status.message}`); });
+        (r.newMediaItemResults || []).forEach((x, k) => { if (x.mediaItem) ok++; else { fail++; log(`  ✗ ${batch[k].name}: ${x.status?.message || 'not created'}`); } });
         batch = [];
       };
       for (const f of p.files) {
@@ -387,11 +387,11 @@ async function startUpload() {
           const tok = await api(a, LIB + '/uploads', { method: 'POST', body: f, headers: { 'Content-Type': 'application/octet-stream', 'X-Goog-Upload-Content-Type': f.type, 'X-Goog-Upload-Protocol': 'raw' } });
           batch.push({ tok, name: f.name });
           if (batch.length === 50) await flush();
-        } catch (e) { log(`  ✗ ${f.name}: ${e.message}`); }
+        } catch (e) { fail++; log(`  ✗ ${f.name}: ${e.message === 'Failed to fetch' ? 'upload blocked by browser (CORS) or network' : e.message}`); }
         done++; $('progBar').style.width = (done / total * 100) + '%';
       }
       await flush();
-      log(`  ✓ done`);
+      log(ok ? `  ✓ ${ok} uploaded${fail ? `, ${fail} failed` : ''}` : `  ✗ nothing uploaded (${fail} failed)`);
     } catch (e) { log(`  ✗ ${e.message}`); }
   }
   log('Finished.'); $('startUpload').disabled = false; loadAll();
