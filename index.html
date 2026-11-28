@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sharded Photos</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e0f12);--panel:light-dark(#f3f4f6,#1a1c21);--line:light-dark(#e3e5e9,#2a2d34);--ink:light-dark(#111318,#eceef2);--mute:light-dark(#5f6672,#9aa1ad);--acc:#2f6fed;--bad:#d33}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px max(4vw,12px)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+h1{font-size:20px;margin:0 auto 0 0;font-weight:700}
+button,.btn{font:inherit;font-weight:600;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:10px;padding:9px 14px;min-height:40px;cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+input[type=text]{font:inherit;font-size:16px;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+main{padding:12px max(4vw,12px) 80px;max-width:1400px;margin:0 auto}
+.tabs{display:flex;gap:6px;margin-top:10px;overflow-x:auto}
+.tabs button{border-radius:999px;padding:6px 14px;min-height:34px;flex:none;white-space:nowrap}
+header .row button{padding:7px 12px;min-height:36px}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.accts{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px;margin:12px 0}
+.acct{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--panel)}
+.acct b{display:flex;align-items:center;gap:6px;overflow-wrap:anywhere;font-size:14px}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.bar{height:6px;background:var(--line);border-radius:3px;margin:8px 0 4px;overflow:hidden}.bar i{display:block;height:100%}
+.small{font-size:13px;color:var(--mute)}
+.acct .row button{padding:4px 10px;min-height:32px;font-size:13px}
+.day{font-weight:600;margin:18px 0 6px;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:3px}
+.tile{position:relative;aspect-ratio:1;background:var(--panel);overflow:hidden;cursor:pointer;border:0;padding:0;border-radius:0;min-height:0}
+.tile img{width:100%;height:100%;object-fit:cover;display:block}
+.tile .dot{position:absolute;top:6px;left:6px;border:2px solid #fff}
+.tile .vid{position:absolute;bottom:4px;right:6px;color:#fff;font-size:12px;text-shadow:0 1px 3px #000}
+.albums{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.album{text-align:left;padding:0;background:none;border:0;border-radius:12px}
+.album .cov{aspect-ratio:1;border-radius:12px;background:var(--panel);overflow:hidden}.album img{width:100%;height:100%;object-fit:cover}
+.album div.t{font-weight:600;font-size:14px;margin-top:6px;display:flex;gap:6px;align-items:center;overflow-wrap:anywhere}
+.card{border:1px solid var(--line);border-radius:14px;padding:16px;background:var(--panel);margin:12px 0}
+.card h2{font-size:17px;margin:0 0 8px}
+ol{padding-left:20px}li{margin:6px 0}
+code{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere;font-size:13px}
+#log{white-space:pre-wrap;font-size:13px;max-height:220px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px;margin-top:10px}
+#log:empty{display:none}
+.prog{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:10px}.prog i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;display:none;z-index:20;max-width:90vw}
+#lb{position:fixed;inset:0;background:#000e;z-index:15;display:none;align-items:center;justify-content:center;flex-direction:column;padding:12px}
+#lb img,#lb video{max-width:100%;max-height:85vh;object-fit:contain}
+#lb .cap{color:#ddd;font-size:13px;margin-top:8px;text-align:center}
+#lb button{position:absolute;top:12px;right:12px}
+.empty{color:var(--mute);text-align:center;padding:40px 10px}
+label.btn{display:inline-flex;align-items:center}
+label.btn input{display:none}
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <h1>Sharded Photos</h1>
+    <button id="addAcct" class="pri">+ Account</button>
+    <button id="reload">Refresh</button>
+  </div>
+  <div class="tabs" id="tabs">
+    <button data-t="feed" aria-pressed="true">Photos</button>
+    <button data-t="albums" aria-pressed="false">Albums</button>
+    <button data-t="upload" aria-pressed="false">Upload</button>
+    <button data-t="pick" aria-pressed="false">Pick existing</button>
+    <button data-t="setup" aria-pressed="false">Setup</button>
+  </div>
+</header>
+<main>
+  <div class="accts" id="accts"></div>
+
+  <section id="v-feed">
+    <div class="tabs" id="filters"></div>
+    <div id="feed"></div>
+    <div id="sentinel" style="height:1px"></div>
+  </section>
+
+  <section id="v-albums" hidden>
+    <div id="albumHead" class="row" style="margin:6px 0 12px" hidden><button id="backAlbums">← Albums</button><b id="albumTitle"></b></div>
+    <div id="albums" class="albums"></div>
+    <div id="albumItems" class="grid"></div>
+  </section>
+
+  <section id="v-upload" hidden>
+    <div class="card">
+      <h2>Upload to the account with the most free space</h2>
+      <p class="small">Pick a folder to keep its subfolders as albums (an album lives in one account; existing albums keep their account). Loose files go to the account with the most free space, without an album.</p>
+      <div class="row">
+        <label class="btn">Choose folder<input type="file" id="pickDir" webkitdirectory multiple></label>
+        <label class="btn">Choose files<input type="file" id="pickFiles" multiple accept="image/*,video/*"></label>
+      </div>
+      <p id="plan" class="small"></p>
+      <button id="startUpload" class="pri" disabled>Start upload</button>
+      <div class="prog"><i id="progBar"></i></div>
+      <div id="log"></div>
+    </div>
+  </section>
+
+  <section id="v-pick" hidden>
+    <div class="card">
+      <h2>Show photos already in your accounts</h2>
+      <p class="small">Google only lets apps see photos you pick by hand in Google's picker. Picked photos appear in the Photos tab for this visit only and are not stored.</p>
+      <div class="row" id="pickBtns"></div>
+      <p id="pickStatus" class="small"></p>
+    </div>
+  </section>
+
+  <section id="v-setup" hidden>
+    <div class="card">
+      <h2>1. OAuth Client ID</h2>
+      <input type="text" id="cid" placeholder="xxxxxxxx.apps.googleusercontent.com" autocomplete="off">
+      <div class="row" style="margin-top:8px"><button id="saveCid" class="pri">Save</button><span class="small" id="cidState"></span></div>
+    </div>
+    <div class="card">
+      <h2>2. Create it (one time, ~10 minutes)</h2>
+      <ol>
+        <li>Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">console.cloud.google.com</a> and create a project (any name).</li>
+        <li>APIs &amp; Services → Library: enable <b>Photos Library API</b>, <b>Google Photos Picker API</b> and <b>Google Drive API</b> (Drive is only used to read free space).</li>
+        <li>Google Auth Platform (OAuth consent screen): User type <b>External</b>, fill in app name and your email. Leave it in <b>Testing</b>.</li>
+        <li>Audience → Test users: add <b>every Google account</b> you will connect here (max 100).</li>
+        <li>Data access → Add scopes: <code>photoslibrary.appendonly</code>, <code>photoslibrary.readonly.appcreateddata</code>, <code>photospicker.mediaitems.readonly</code>, <code>drive.file</code>, plus <code>openid</code> and <code>email</code>.</li>
+        <li>Clients → Create client → <b>Web application</b>. Under Authorized JavaScript origins add exactly:<br><code id="origin"></code></li>
+        <li>Copy the Client ID into the box above and save. Then tap <b>+ Account</b> once per Google account.</li>
+      </ol>
+      <p class="small">In Testing mode Google shows an "unverified app" warning (tap Advanced → Continue), and sign-ins last about an hour; tap Reconnect on an account when it expires. Must be served over https (e.g. GitHub Pages) or http://localhost — opening the file directly won't work.</p>
+    </div>
+  </section>
+</main>
+<div id="lb"><button id="lbClose">Close</button><div id="lbBody"></div><div class="cap" id="lbCap"></div></div>
+<div id="toast"></div>
+
+<script>
+{
+const SCOPES = ['openid','email',
+  'https://www.googleapis.com/auth/photoslibrary.appendonly',
+  'https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata',
+  'https://www.googleapis.com/auth/photospicker.mediaitems.readonly',
+  'https://www.googleapis.com/auth/drive.file'].join(' ');
+const LIB = 'https://photoslibrary.googleapis.com/v1';
+const PICK = 'https://photospicker.googleapis.com/v1';
+const COLORS = ['#2f6fed','#e8590c','#2b8a3e','#ae3ec9','#c92a2a','#1098ad','#f08c00','#5f3dc4'];
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('sgp.' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('sgp.' + k, JSON.stringify(v)); } catch {} }
+};
+const fmtB = b => !isFinite(b) ? 'unlimited' : b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : (b / 1e6).toFixed(0) + ' MB';
+
+let accounts = store.get('accounts', []);   // {email, token, exp, color}
+const S = { items: [], picked: [], albums: [], quota: {}, filter: 'all', shown: 0, list: [], upload: null };
+
+function toast(m, ms = 3500) { const t = $('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', ms); }
+function saveAccts() { store.set('accounts', accounts); }
+const live = a => a.token && a.exp > Date.now() + 60000;
+
+/* ---------- auth ---------- */
+function tokenClient(cb, opts = {}) {
+  const cid = store.get('clientId', '');
+  if (!cid) { show('setup'); toast('Add your OAuth Client ID first'); return null; }
+  if (!window.google?.accounts?.oauth2) { toast('Google sign-in script not loaded yet — try again'); return null; }
+  return google.accounts.oauth2.initTokenClient({ client_id: cid, scope: SCOPES, callback: cb, error_callback: e => toast('Sign-in: ' + (e.message || e.type)), ...opts });
+}
+function addAccount() {
+  const tc = tokenClient(async r => {
+    if (r.error) return toast('Sign-in failed: ' + r.error);
+    if (!google.accounts.oauth2.hasGrantedAllScopes(r, ...SCOPES.split(' ').slice(2))) toast('Some permissions were not granted — tick every box');
+    const info = await (await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + r.access_token } })).json();
+    let a = accounts.find(x => x.email === info.email);
+    if (!a) { a = { email: info.email, color: COLORS[accounts.length % COLORS.length] }; accounts.push(a); }
+    a.token = r.access_token; a.exp = Date.now() + r.expires_in * 1000; saveAccts(); loadAll();
+  }, { prompt: 'select_account consent' });
+  tc?.requestAccessToken();
+}
+function reconnect(i) {
+  const a = accounts[i];
+  const tc = tokenClient(r => {
+    if (r.error) return toast('Reconnect failed: ' + r.error);
+    a.token = r.access_token; a.exp = Date.now() + r.expires_in * 1000; saveAccts(); loadAll();
+  }, { prompt: '', hint: a.email, login_hint: a.email });
+  tc?.requestAccessToken();
+}
+
+/* ---------- API ---------- */
+async function api(a, url, opts = {}) {
+  if (!live(a)) throw new Error(a.email + ': session expired — tap Reconnect');
+  const r = await fetch(url, { ...opts, headers: { Authorization: 'Bearer ' + a.token, ...(opts.headers || {}) } });
+  const txt = await r.text();
+  if (!r.ok) { let m = txt; try { m = JSON.parse(txt).error.message; } catch {} throw new Error(a.email + ': ' + r.status + ' ' + m); }
+  try { return JSON.parse(txt); } catch { return txt; }
+}
+async function freeSpace(a) {
+  const q = (await api(a, 'https://www.googleapis.com/drive/v3/about?fields=storageQuota')).storageQuota;
+  const limit = q.limit ? +q.limit : Infinity, usage = +q.usage;
+  return { limit, usage, free: limit - usage };
+}
+async function paged(a, url, key) {
+  const out = []; let tok = '';
+  do {
+    const d = await api(a, url + (url.includes('?') ? '&' : '?') + 'pageSize=' + (key === 'albums' ? 50 : 100) + (tok ? '&pageToken=' + tok : ''));
+    out.push(...(d[key] || [])); tok = d.nextPageToken || '';
+  } while (tok);
+  return out;
+}
+
+/* ---------- loading ---------- */
+async function loadAll() {
+  renderAccts();
+  S.items = []; S.albums = [];
+  await Promise.all(accounts.map(async (a, i) => {
+    if (!live(a)) return;
+    try { S.quota[a.email] = await freeSpace(a); } catch (e) { toast(e.message); }
+    try {
+      const [items, albums] = await Promise.all([paged(a, LIB + '/mediaItems', 'mediaItems'), paged(a, LIB + '/albums', 'albums')]);
+      items.forEach(m => S.items.push({ ...m, acct: i, time: m.mediaMetadata?.creationTime || '' }));
+      albums.forEach(al => S.albums.push({ ...al, acct: i }));
+    } catch (e) { toast(e.message, 6000); }
+  }));
+  renderAccts(); renderFilters(); renderFeed(); renderAlbums(); renderPickBtns();
+}
+
+/* ---------- render: accounts ---------- */
+function renderAccts() {
+  $('accts').innerHTML = accounts.length ? accounts.map((a, i) => {
+    const q = S.quota[a.email], pct = q && isFinite(q.limit) ? Math.min(100, q.usage / q.limit * 100) : 0;
+    const n = S.items.filter(x => x.acct === i).length;
+    return `<div class="acct"><b><span class="dot" style="background:${a.color}"></span>${esc(a.email)}</b>
+      <div class="bar"><i style="width:${pct}%;background:${a.color}"></i></div>
+      <div class="small">${q ? fmtB(q.free) + ' free of ' + fmtB(q.limit) : live(a) ? 'Loading…' : 'Signed out'} · ${n} items</div>
+      <div class="row" style="margin-top:6px">${live(a) ? '' : `<button data-rc="${i}" class="pri">Reconnect</button>`}<button data-rm="${i}">Remove</button></div></div>`;
+  }).join('') : `<div class="empty" style="grid-column:1/-1">No accounts yet. Finish <b>Setup</b>, then tap <b>+ Account</b> for each Google account.</div>`;
+}
+$('accts').addEventListener('click', e => {
+  const rc = e.target.dataset.rc, rm = e.target.dataset.rm;
+  if (rc != null) reconnect(+rc);
+  if (rm != null) {
+    const a = accounts[+rm];
+    if (e.target.dataset.sure) { try { google.accounts.oauth2.revoke(a.token, () => {}); } catch {} accounts.splice(+rm, 1); saveAccts(); loadAll(); }
+    else { e.target.dataset.sure = 1; e.target.textContent = 'Tap again to remove'; }
+  }
+});
+
+/* ---------- render: feed ---------- */
+function allItems() {
+  let l = S.items.concat(S.picked);
+  if (S.filter === 'picked') l = S.picked;
+  else if (S.filter !== 'all') l = l.filter(x => x.acct === +S.filter && !x.picked);
+  return l.sort((a, b) => (b.time || '').localeCompare(a.time || ''));
+}
+function renderFilters() {
+  const f = [['all', 'All'], ...accounts.map((a, i) => [String(i), a.email.split('@')[0]]), ...(S.picked.length ? [['picked', 'Picked']] : [])];
+  $('filters').innerHTML = f.map(([k, l]) => `<button data-f="${k}" aria-pressed="${S.filter === k}">${esc(l)}</button>`).join('');
+}
+$('filters').addEventListener('click', e => { const f = e.target.dataset.f; if (f) { S.filter = f; renderFilters(); renderFeed(); } });
+
+function tileHtml(m, idx) {
+  const a = accounts[m.acct] || {};
+  const src = m.picked ? (m.thumb || '') : m.baseUrl + '=w300-h300-c';
+  const isVid = (m.mimeType || '').startsWith('video');
+  return `<button class="tile" data-i="${idx}" aria-label="${esc(m.filename || 'photo')}"><img loading="lazy" alt="" src="${esc(src)}"><span class="dot" style="background:${a.color || '#888'}"></span>${isVid ? '<span class="vid">▶ video</span>' : ''}</button>`;
+}
+function renderFeed() {
+  S.list = allItems(); S.shown = 0; $('feed').innerHTML = '';
+  if (!S.list.length) $('feed').innerHTML = `<div class="empty">${accounts.length ? 'No photos yet. Upload some, or pick existing ones.' : ''}</div>`;
+  more();
+}
+function more() {
+  const end = Math.min(S.list.length, S.shown + 150); let html = '', lastDay = $('feed').dataset.last || '';
+  if (S.shown === 0) lastDay = '';
+  let open = false;
+  for (let i = S.shown; i < end; i++) {
+    const m = S.list[i], d = m.time ? new Date(m.time).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : 'Unknown date';
+    if (d !== lastDay) { if (open) html += '</div>'; html += `<div class="day">${esc(d)}</div><div class="grid">`; open = true; lastDay = d; }
+    else if (!open) { html += '<div class="grid">'; open = true; }
+    html += tileHtml(m, i);
+  }
+  if (open) html += '</div>';
+  $('feed').insertAdjacentHTML('beforeend', html); $('feed').dataset.last = lastDay; S.shown = end;
+}
+const io = new IntersectionObserver(es => { if (es[0].isIntersecting && S.shown < S.list.length) more(); }, { rootMargin: '800px' });
+io.observe($('sentinel'));
+$('feed').addEventListener('click', e => { const t = e.target.closest('.tile'); if (t) openLb(S.list[+t.dataset.i]); });
+
+/* ---------- albums ---------- */
+let albumList = [];
+function renderAlbums() {
+  $('albumHead').hidden = true; $('albumItems').innerHTML = ''; $('albums').hidden = false;
+  $('albums').innerHTML = S.albums.length ? S.albums.sort((a, b) => a.title.localeCompare(b.title)).map((al, i) => {
+    const a = accounts[al.acct];
+    return `<button class="album" data-a="${i}"><div class="cov">${al.coverPhotoBaseUrl ? `<img loading="lazy" alt="" src="${esc(al.coverPhotoBaseUrl)}=w300-h300-c">` : ''}</div>
+      <div class="t"><span class="dot" style="background:${a.color}"></span>${esc(al.title)}</div><div class="small">${esc(al.mediaItemsCount || 0)} items · ${esc(a.email.split('@')[0])}</div></button>`;
+  }).join('') : '<div class="empty" style="grid-column:1/-1">No albums yet. Upload a folder to create them.</div>';
+}
+$('albums').addEventListener('click', async e => {
+  const b = e.target.closest('.album'); if (!b) return;
+  const al = S.albums[+b.dataset.a], a = accounts[al.acct];
+  $('albums').hidden = true; $('albumHead').hidden = false; $('albumTitle').textContent = al.title; $('albumItems').innerHTML = '<div class="empty">Loading…</div>';
+  try {
+    const out = []; let tok = '';
+    do {
+      const d = await api(a, LIB + '/mediaItems:search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ albumId: al.id, pageSize: 100, pageToken: tok || undefined }) });
+      out.push(...(d.mediaItems || [])); tok = d.nextPageToken || '';
+    } while (tok);
+    albumList = out.map(m => ({ ...m, acct: al.acct, time: m.mediaMetadata?.creationTime }));
+    $('albumItems').innerHTML = albumList.map(tileHtml).join('') || '<div class="empty">Empty album</div>';
+  } catch (err) { $('albumItems').innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+});
+$('albumItems').addEventListener('click', e => { const t = e.target.closest('.tile'); if (t) openLb(albumList[+t.dataset.i]); });
+$('backAlbums').onclick = renderAlbums;
+
+/* ---------- lightbox ---------- */
+async function openLb(m) {
+  const body = $('lbBody'), isVid = (m.mimeType || '').startsWith('video'), a = accounts[m.acct];
+  $('lb').style.display = 'flex'; body.innerHTML = '<div class="small">Loading…</div>';
+  $('lbCap').textContent = [m.filename, m.time && new Date(m.time).toLocaleString(), a?.email, m.picked && '(picked)'].filter(Boolean).join(' · ');
+  let src = m.baseUrl + (isVid ? '=dv' : '=w2048-h2048');
+  if (m.picked) { try { src = await authBlob(a, src); } catch (e) { body.innerHTML = `<div class="small">${esc(e.message)}</div>`; return; } }
+  body.innerHTML = isVid ? `<video controls autoplay playsinline src="${esc(src)}"></video>` : `<img alt="" src="${esc(src)}">`;
+}
+$('lbClose').onclick = () => { $('lb').style.display = 'none'; $('lbBody').innerHTML = ''; };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('lbClose').click(); });
+
+/* ---------- upload ---------- */
+function albumOf(f) {
+  const p = f.webkitRelativePath || ''; const parts = p.split('/'); parts.pop();
+  return parts.join('/');    // '' = no album
+}
+function onPick(files) {
+  files = [...files].filter(f => /^(image|video)\//.test(f.type));
+  const groups = {};
+  files.forEach(f => (groups[albumOf(f)] ||= []).push(f));
+  S.upload = groups;
+  const n = files.length, size = files.reduce((s, f) => s + f.size, 0);
+  $('plan').textContent = n ? `${n} files, ${fmtB(size)}, ${Object.keys(groups).filter(Boolean).length} album(s).` : 'No photos or videos found.';
+  $('startUpload').disabled = !n;
+}
+$('pickDir').onchange = e => onPick(e.target.files);
+$('pickFiles').onchange = e => onPick(e.target.files);
+
+function log(m) { $('log').textContent += m + '\n'; $('log').scrollTop = 1e9; }
+
+async function startUpload() {
+  const live_ = accounts.map((a, i) => i).filter(i => live(accounts[i]));
+  if (!live_.length) return toast('Connect at least one account');
+  $('startUpload').disabled = true; $('log').textContent = '';
+  const free = {};
+  for (const i of live_) free[i] = (S.quota[accounts[i].email] = await freeSpace(accounts[i])).free;
+  const groups = S.upload, total = Object.values(groups).flat().length; let done = 0;
+  // plan: existing albums stay in their account; new albums -> most free space
+  const plan = [];
+  for (const [title, files] of Object.entries(groups)) {
+    const need = files.reduce((s, f) => s + f.size, 0);
+    const existing = title && S.albums.find(al => al.title === title && live_.includes(al.acct));
+    let acct;
+    if (existing) {
+      acct = existing.acct;
+      if (free[acct] - need <= 0) { log(`✗ "${title}" lives in ${accounts[acct].email}, which lacks space. Skipped.`); continue; }
+    } else {
+      acct = live_.filter(i => free[i] >= need).sort((x, y) => free[y] - free[x])[0];
+      if (acct == null) { log(`✗ No account has ${fmtB(need)} free for "${title || 'loose files'}". Skipped.`); continue; }
+    }
+    free[acct] -= need;
+    plan.push({ title, files, acct, albumId: existing?.id });
+  }
+  for (const p of plan) {
+    const a = accounts[p.acct];
+    log(`→ ${p.title || 'Loose files'} (${p.files.length}) → ${a.email}`);
+    try {
+      if (p.title && !p.albumId) p.albumId = (await api(a, LIB + '/albums', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ album: { title: p.title } }) })).id;
+      let batch = [];
+      const flush = async () => {
+        if (!batch.length) return;
+        const r = await api(a, LIB + '/mediaItems:batchCreate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ albumId: p.albumId, newMediaItems: batch.map(b => ({ simpleMediaItem: { uploadToken: b.tok, fileName: b.name } })) }) });
+        (r.newMediaItemResults || []).forEach((x, k) => { if (x.status?.message && x.status.code) log(`  ✗ ${batch[k].name}: ${x.status.message}`); });
+        batch = [];
+      };
+      for (const f of p.files) {
+        try {
+          const tok = await api(a, LIB + '/uploads', { method: 'POST', body: f, headers: { 'Content-Type': 'application/octet-stream', 'X-Goog-Upload-Content-Type': f.type, 'X-Goog-Upload-Protocol': 'raw' } });
+          batch.push({ tok, name: f.name });
+          if (batch.length === 50) await flush();
+        } catch (e) { log(`  ✗ ${f.name}: ${e.message}`); }
+        done++; $('progBar').style.width = (done / total * 100) + '%';
+      }
+      await flush();
+      log(`  ✓ done`);
+    } catch (e) { log(`  ✗ ${e.message}`); }
+  }
+  log('Finished.'); $('startUpload').disabled = false; loadAll();
+}
+$('startUpload').onclick = startUpload;
+
+/* ---------- picker ---------- */
+async function authBlob(a, url) {
+  const r = await fetch(url, { headers: { Authorization: 'Bearer ' + a.token } });
+  if (!r.ok) throw new Error('Image load failed (' + r.status + ')');
+  return URL.createObjectURL(await r.blob());
+}
+function renderPickBtns() {
+  $('pickBtns').innerHTML = accounts.map((a, i) => `<button data-p="${i}" ${live(a) ? '' : 'disabled'}><span class="dot" style="display:inline-block;background:${a.color}"></span> ${esc(a.email)}</button>`).join('') || '<span class="small">Add an account first.</span>';
+}
+$('pickBtns').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const i = +b.dataset.p, a = accounts[i], st = $('pickStatus');
+  const win = window.open('about:blank', '_blank');   // open in the click so it isn't blocked
+  try {
+    const s = await api(a, PICK + '/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    if (win) { win.location = s.pickerUri + '/autoclose'; st.textContent = 'Waiting for you to pick photos in the Google Photos window…'; }
+    else st.innerHTML = `Popup blocked — <a href="${esc(s.pickerUri)}" target="_blank" rel="noopener">open the picker</a>, pick photos, then come back.`;
+    let sess = s; const t0 = Date.now();
+    while (!sess.mediaItemsSet) {
+      await new Promise(r => setTimeout(r, Math.max(2000, parseFloat(sess.pollingConfig?.pollInterval) * 1000 || 3000)));
+      if (Date.now() - t0 > 15 * 60000) throw new Error('Picker timed out');
+      sess = await api(a, PICK + '/sessions/' + s.id);
+    }
+    const items = []; let tok = '';
+    do {
+      const d = await api(a, PICK + '/mediaItems?sessionId=' + s.id + '&pageSize=100' + (tok ? '&pageToken=' + tok : ''));
+      items.push(...(d.mediaItems || [])); tok = d.nextPageToken || '';
+    } while (tok);
+    st.textContent = `Loading ${items.length} picked items…`;
+    for (const m of items) {
+      const p = { picked: true, acct: i, id: m.id, time: m.createTime, baseUrl: m.mediaFile.baseUrl, mimeType: m.mediaFile.mimeType, filename: m.mediaFile.filename };
+      try { p.thumb = await authBlob(a, p.baseUrl + '=w300-h300-c'); } catch {}
+      S.picked.push(p);
+    }
+    api(a, PICK + '/sessions/' + s.id, { method: 'DELETE' }).catch(() => {});
+    st.textContent = `Added ${items.length} items to the Photos tab (this visit only).`;
+    renderFilters(); renderFeed();
+  } catch (err) { st.textContent = err.message; try { win?.close(); } catch {} }
+});
+
+/* ---------- nav / setup ---------- */
+function show(t) {
+  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === t));
+  ['feed', 'albums', 'upload', 'pick', 'setup'].forEach(v => $('v-' + v).hidden = v !== t);
+}
+$('tabs').addEventListener('click', e => { const t = e.target.dataset.t; if (t) show(t); });
+$('addAcct').onclick = addAccount;
+$('reload').onclick = loadAll;
+$('origin').textContent = location.origin;
+$('cid').value = store.get('clientId', '');
+$('cidState').textContent = store.get('clientId', '') ? 'Saved' : '';
+$('saveCid').onclick = () => { store.set('clientId', $('cid').value.trim()); $('cidState').textContent = 'Saved'; toast('Client ID saved. Now tap + Account.'); };
+if (location.protocol === 'file:') toast('Serve this over https or http://localhost — Google sign-in does not work from a file.', 8000);
+if (!store.get('clientId', '')) show('setup');
+loadAll();
+}
+</script>
+</body>
+</html>
